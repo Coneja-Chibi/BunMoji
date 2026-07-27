@@ -401,6 +401,14 @@ async function uploadSpriteZip(file) {
 
 // ─── Event Handlers ──────────────────────────────────────────────
 
+/**
+ * Runs the before-mode sidecar. Registered on both GENERATION_AFTER_COMMANDS (fires for
+ * every backend) and CHAT_COMPLETION_SETTINGS_READY (chat-completion only, fires later in
+ * the same Generate() call). The _sidecarRanThisTurn guard makes the second registration a
+ * no-op on chat-completion backends, since GENERATION_AFTER_COMMANDS always runs and fully
+ * resolves first (eventSource.emit awaits each listener before Generate() continues on to
+ * the API-specific code that eventually emits CHAT_COMPLETION_SETTINGS_READY).
+ */
 async function runBeforeModeSidecar() {
     const settings = getSettings();
     if (!settings.enabled) return;
@@ -1409,6 +1417,19 @@ jQuery(async () => {
         }
     }
 
+    // GENERATION_AFTER_COMMANDS fires for every backend (kobold/textgen/novel/horde/openai),
+    // so before-mode no longer depends on the chat-completion-only event. We keep the
+    // CHAT_COMPLETION_SETTINGS_READY listener too, purely as a chat-completion-timing
+    // registration; the _sidecarRanThisTurn guard makes it a no-op there since
+    // GENERATION_AFTER_COMMANDS always fires and fully resolves first.
+    eventSource.on(event_types.GENERATION_AFTER_COMMANDS, (type, _params, dryRun) => {
+        if (dryRun || type === 'quiet' || type === 'impersonate') return;
+        // Must return the promise -- eventSource.emit awaits each listener's return value,
+        // and Generate() awaits the whole emit before moving on to the API-specific code
+        // that (on chat-completion) eventually emits CHAT_COMPLETION_SETTINGS_READY. This is
+        // what guarantees _sidecarRanThisTurn is already set before that second event fires.
+        return runBeforeModeSidecar();
+    });
     eventSource.on(event_types.CHAT_COMPLETION_SETTINGS_READY, runBeforeModeSidecar);
     eventSource.on(event_types.MESSAGE_RECEIVED, onMessageReceived);
     eventSource.on(event_types.GENERATION_STOPPED, () => { _sidecarRanThisTurn = false; });
