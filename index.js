@@ -425,7 +425,9 @@ async function runBeforeModeSidecar() {
         return;
     }
 
-    if (lastMsg?.extra?.tool_invocations != null) return;
+    // Tool follow-up pass, not a new turn. SillyTavern 1.20+ keeps a swipe's tool calls on the
+    // swiped message (cleared when a new swipe starts) instead of a tool_invocations message.
+    if (lastMsg?.extra?.tool_invocations != null || lastMsg?.extra?.swipe_tool_calls?.length) return;
 
     // Skip if this character has no sprites
     const cached = getCachedSpriteLabels();
